@@ -57,12 +57,24 @@ class ContractParser {
   }
 
   findEndpoint(method, path) {
-    return this.endpoints.find(ep => {
+    const candidates = this.endpoints.filter(ep => {
       if (ep.method.toUpperCase() !== method.toUpperCase()) {
         return false;
       }
       return this._matchPath(ep.path, path);
     });
+
+    if (candidates.length === 0) {
+      return null;
+    }
+
+    candidates.sort((a, b) => {
+      const aParamCount = (a.path.match(/\/:/g) || []).length;
+      const bParamCount = (b.path.match(/\/:/g) || []).length;
+      return aParamCount - bParamCount;
+    });
+
+    return candidates[0];
   }
 
   _matchPath(pattern, actualPath) {

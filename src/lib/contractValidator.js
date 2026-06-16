@@ -71,9 +71,236 @@ class ContractValidator {
       if (bodyResults.errors.length > 0) {
         results.valid = false;
       }
+    } else if (expectedResponse.body && expectedResponse.body.$mock) {
+      const mockResults = this._validateMockBody(expectedResponse.body.$mock, response.body);
+      results.errors.push(...mockResults.errors);
+      if (mockResults.errors.length > 0) {
+        results.valid = false;
+      }
+    } else if (expectedResponse.body) {
+      const fixedResults = this._validateFixedBody(expectedResponse.body, response.body);
+      results.errors.push(...fixedResults.errors);
+      if (fixedResults.errors.length > 0) {
+        results.valid = false;
+      }
     }
 
     return results;
+  }
+
+  _validateMockBody(mockDef, actualBody) {
+    const errors = [];
+
+    if (mockDef.template) {
+      const templateErrors = this._validateTemplateBody(mockDef.template, actualBody, '');
+      errors.push(...templateErrors);
+    }
+
+    if (mockDef.value !== undefined) {
+      if (actualBody !== mockDef.value) {
+        errors.push({
+          type: 'body_mismatch',
+          path: '/',
+          expected: mockDef.value,
+          actual: actualBody,
+          message: `Body mismatch: expected ${JSON.stringify(mockDef.value)}, got ${JSON.stringify(actualBody)}`,
+        });
+      }
+    }
+
+    return { errors };
+  }
+
+  _validateTemplateBody(template, actual, path) {
+    const errors = [];
+
+    if (template === null || template === undefined) {
+      return errors;
+    }
+
+    if (typeof template !== 'object') {
+      return errors;
+    }
+
+    if (actual === null || actual === undefined) {
+      errors.push({
+        type: 'body_missing',
+        path: path || '/',
+        message: `Missing response body at ${path || '/'}`,
+      });
+      return errors;
+    }
+
+    if (typeof actual !== 'object') {
+      errors.push({
+        type: 'body_type_mismatch',
+        path: path || '/',
+        expected: typeof template,
+        actual: typeof actual,
+        message: `Body type mismatch at ${path || '/'}: expected ${typeof template}, got ${typeof actual}`,
+      });
+      return errors;
+    }
+
+    for (const [key, value] of Object.entries(template)) {
+      const currentPath = path ? `${path}.${key}` : `/${key}`;
+
+      if (actual[key] === undefined) {
+        errors.push({
+          type: 'field_missing',
+          path: currentPath,
+          field: key,
+          message: `Missing required field: ${currentPath}`,
+        });
+        continue;
+      }
+
+      if (typeof value === 'string') {
+        if (value.match(/^\{\{[^}]+\}\}$/)) {
+          continue;
+        }
+        if (typeof actual[key] !== 'string') {
+          errors.push({
+            type: 'field_type_mismatch',
+            path: currentPath,
+            field: key,
+            expected: 'string',
+            actual: typeof actual[key],
+            message: `Field ${currentPath} type mismatch: expected string, got ${typeof actual[key]}`,
+          });
+        }
+      } else if (typeof value === 'number') {
+        if (typeof actual[key] !== 'number') {
+          errors.push({
+            type: 'field_type_mismatch',
+            path: currentPath,
+            field: key,
+            expected: 'number',
+            actual: typeof actual[key],
+            message: `Field ${currentPath} type mismatch: expected number, got ${typeof actual[key]}`,
+          });
+        }
+      } else if (typeof value === 'boolean') {
+        if (typeof actual[key] !== 'boolean') {
+          errors.push({
+            type: 'field_type_mismatch',
+            path: currentPath,
+            field: key,
+            expected: 'boolean',
+            actual: typeof actual[key],
+            message: `Field ${currentPath} type mismatch: expected boolean, got ${typeof actual[key]}`,
+          });
+        }
+      } else if (Array.isArray(value)) {
+        if (!Array.isArray(actual[key])) {
+          errors.push({
+            type: 'field_type_mismatch',
+            path: currentPath,
+            field: key,
+            expected: 'array',
+            actual: typeof actual[key],
+            message: `Field ${currentPath} type mismatch: expected array, got ${typeof actual[key]}`,
+          });
+        }
+      } else if (typeof value === 'object' && value !== null) {
+        const nestedErrors = this._validateTemplateBody(value, actual[key], currentPath);
+        errors.push(...nestedErrors);
+      }
+    }
+
+    return errors;
+  }
+
+  _validateFixedBody(expectedBody, actualBody) {
+    const errors = [];
+
+    if (expectedBody === null || expectedBody === undefined) {
+      return { errors };
+    }
+
+    if (actualBody === null || actualBody === undefined) {
+      errors.push({
+        type: 'body_missing',
+        path: '/',
+        message: 'Missing response body',
+      });
+      return { errors };
+    }
+
+    const validateFields = (expected, actual, path) => {
+      if (expected === null || expected === undefined) return;
+
+      if (typeof expected !== 'object' || expected === null) {
+        if (actual !== expected) {
+          errors.push({
+            type: 'body_mismatch',
+            path: path || '/',
+            expected,
+            actual,
+            message: `Body mismatch at ${path || '/'}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+          });
+        }
+        return;
+      }
+
+      if (typeof actual !== 'object' || actual === null) {
+        errors.push({
+          type: 'body_type_mismatch',
+          path: path || '/',
+          expected: typeof expected,
+          actual: typeof actual,
+          message: `Body type mismatch at ${path || '/'}: expected ${typeof expected}, got ${typeof actual}`,
+        });
+        return;
+      }
+
+      for (const [key, value] of Object.entries(expected)) {
+        const currentPath = path ? `${path}.${key}` : `/${key}`;
+
+        if (actual[key] === undefined) {
+          errors.push({
+            type: 'field_missing',
+            path: currentPath,
+            field: key,
+            message: `Missing required field: ${currentPath}`,
+          });
+          continue;
+        }
+
+        if (typeof value !== 'object' || value === null) {
+          if (actual[key] !== value) {
+            errors.push({
+              type: 'field_mismatch',
+              path: currentPath,
+              field: key,
+              expected: value,
+              actual: actual[key],
+              message: `Field ${currentPath} mismatch: expected ${JSON.stringify(value)}, got ${JSON.stringify(actual[key])}`,
+            });
+          }
+        } else if (Array.isArray(value)) {
+          if (!Array.isArray(actual[key])) {
+            errors.push({
+              type: 'field_type_mismatch',
+              path: currentPath,
+              field: key,
+              expected: 'array',
+              actual: typeof actual[key],
+              message: `Field ${currentPath} type mismatch: expected array, got ${typeof actual[key]}`,
+            });
+          } else {
+            for (let i = 0; i < value.length; i++) {
+              validateFields(value[i], actual[key]?.[i], `${currentPath}[${i}]`);
+            }
+          }
+        } else {
+          validateFields(value, actual[key], currentPath);
+        }
+      }
+    };
+
+    validateFields(expectedBody, actualBody, '');
+    return { errors };
   }
 
   _validateHeaders(expectedHeaders, actualHeaders) {

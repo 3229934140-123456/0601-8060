@@ -50,6 +50,56 @@ class MockHandler {
     return this._handleStatelessRequest(endpoint, req);
   }
 
+  _resolveHeaders(headers, context) {
+    if (!headers) {
+      return {};
+    }
+
+    const resolved = {};
+    for (const [key, value] of Object.entries(headers)) {
+      if (typeof value === 'string') {
+        resolved[key] = this._resolveHeaderValue(value, context);
+      } else {
+        resolved[key] = value;
+      }
+    }
+    return resolved;
+  }
+
+  _resolveHeaderValue(value, context) {
+    return value.replace(/\{\{([^}]+)\}\}/g, (match, expr) => {
+      return this._evaluateHeaderExpression(expr.trim(), context);
+    });
+  }
+
+  _evaluateHeaderExpression(expr, context) {
+    if (expr.startsWith('params.')) {
+      const key = expr.slice(7);
+      return context.params?.[key] ?? '';
+    }
+    if (expr.startsWith('query.')) {
+      const key = expr.slice(6);
+      return context.query?.[key] ?? '';
+    }
+    if (expr.startsWith('body.')) {
+      const key = expr.slice(5);
+      return context.body?.[key] ?? '';
+    }
+    if (expr.startsWith('state.')) {
+      const path = expr.slice(6).split('.');
+      let val = context.state;
+      for (const p of path) {
+        if (val === undefined || val === null) break;
+        val = val[p];
+      }
+      return val ?? '';
+    }
+    if (expr === 'now') {
+      return new Date().toISOString();
+    }
+    return '';
+  }
+
   _handleStatelessRequest(endpoint, req) {
     const scenario = this._selectScenario(endpoint, req);
 
@@ -61,11 +111,20 @@ class MockHandler {
       state: this.state.getState(),
     });
 
+    const context = {
+      params: req.params,
+      query: req.query,
+      body: req.body,
+      state: this.state.getState(),
+    };
+
+    const resolvedHeaders = this._resolveHeaders(response.headers, context);
+
     return {
       status: response.status,
       headers: {
         'Content-Type': 'application/json',
-        ...response.headers,
+        ...resolvedHeaders,
       },
       body: response.body,
       scenario: scenario.name,
@@ -75,6 +134,14 @@ class MockHandler {
   _handleStatefulRequest(endpoint, req) {
     const stateful = endpoint.stateful;
     const scenario = this._selectScenario(endpoint, req);
+    const scenarioResponse = scenario.response || {};
+    const scenarioStatus = scenarioResponse.status || 200;
+
+    const isErrorScenario = scenarioStatus >= 400 || scenario.skipState === true;
+
+    if (isErrorScenario) {
+      return this._handleStatelessRequest(endpoint, req);
+    }
 
     const stateResult = this.state.executeOperation(stateful, req);
 
@@ -129,11 +196,20 @@ class MockHandler {
       (stateful.action === 'create' ? 201 : 
        stateful.action === 'delete' ? 204 : 200);
 
+    const context = {
+      params: req.params,
+      query: req.query,
+      body: req.body,
+      state: this.state.getState(),
+    };
+
+    const resolvedHeaders = this._resolveHeaders(response.headers, context);
+
     return {
       status,
       headers: {
         'Content-Type': 'application/json',
-        ...(response.headers || {}),
+        ...resolvedHeaders,
       },
       body: responseBody,
       scenario: scenario.name,

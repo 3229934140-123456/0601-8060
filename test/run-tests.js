@@ -327,4 +327,193 @@ test('未定义端点返回 404', async () => {
   if (res.status !== 404) throw new Error(`Expected 404, got ${res.status}`);
 });
 
+test('问题1 - 路由优先级：搜索接口优先于详情接口', async () => {
+  const res = await makeRequest('GET', '/api/products/search?q=test');
+  if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
+  if (res.body.keyword === undefined) throw new Error('Expected keyword field in search response');
+  if (!Array.isArray(res.body.results)) throw new Error('Expected results array in search response');
+  if (typeof res.body.total !== 'number') throw new Error('Expected total number in search response');
+});
+
+test('问题1 - 详情接口仍然正常工作', async () => {
+  const res = await makeRequest('GET', '/api/products/test-product-id-123');
+  if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
+  if (res.body.id !== 'test-product-id-123') throw new Error('Expected id from path param');
+});
+
+test('问题2 - 错误场景不写入状态：invalid=true 不创建用户', async () => {
+  await makeRequest('POST', '/_admin/state/reset');
+
+  const res = await makeRequest('POST', '/api/users', {
+    name: '错误用户1',
+    email: 'error1@example.com',
+    invalid: 'true',
+  });
+  if (res.status !== 400) throw new Error(`Expected 400, got ${res.status}`);
+
+  const listRes = await makeRequest('GET', '/api/users');
+  const found = listRes.body.items.find(u => u.name === '错误用户1');
+  if (found) throw new Error('Error user should not be created');
+  if (listRes.body.total !== 0) throw new Error('Expected 0 users after error scenario');
+});
+
+test('问题2 - 错误场景不写入状态：duplicate=true 不创建用户', async () => {
+  await makeRequest('POST', '/_admin/state/reset');
+
+  const res = await makeRequest('POST', '/api/users', {
+    name: '错误用户2',
+    email: 'error2@example.com',
+    duplicate: 'true',
+  });
+  if (res.status !== 409) throw new Error(`Expected 409, got ${res.status}`);
+
+  const listRes = await makeRequest('GET', '/api/users');
+  const found = listRes.body.items.find(u => u.email === 'error2@example.com');
+  if (found) throw new Error('Duplicate user should not be created');
+});
+
+test('问题3 - X-Total-Count 显示真实数量：重置后为 0', async () => {
+  await makeRequest('POST', '/_admin/state/reset');
+  const res = await makeRequest('GET', '/api/users');
+  const totalCount = res.headers['x-total-count'];
+  if (totalCount !== '0') throw new Error(`Expected X-Total-Count: 0, got ${totalCount}`);
+});
+
+test('问题3 - X-Total-Count 显示真实数量：创建后数量增加', async () => {
+  await makeRequest('POST', '/_admin/state/reset');
+
+  await makeRequest('POST', '/api/users', {
+    name: '测试数量1',
+    email: 'count1@example.com',
+    role: 'user',
+  });
+  await makeRequest('POST', '/api/users', {
+    name: '测试数量2',
+    email: 'count2@example.com',
+    role: 'user',
+  });
+
+  const res = await makeRequest('GET', '/api/users');
+  const totalCount = res.headers['x-total-count'];
+  if (totalCount !== '2') throw new Error(`Expected X-Total-Count: 2, got ${totalCount}`);
+  if (res.body.total !== 2) throw new Error(`Expected body.total: 2, got ${res.body.total}`);
+});
+
+test('问题3 - X-Total-Count 显示真实数量：删除后数量减少', async () => {
+  await makeRequest('POST', '/_admin/state/reset');
+
+  const createRes = await makeRequest('POST', '/api/users', {
+    name: '待删除',
+    email: 'todelete@example.com',
+    role: 'user',
+  });
+  const userId = createRes.body.id;
+
+  await makeRequest('DELETE', `/api/users/${userId}`);
+
+  const res = await makeRequest('GET', '/api/users');
+  const totalCount = res.headers['x-total-count'];
+  if (totalCount !== '0') throw new Error(`Expected X-Total-Count: 0 after delete, got ${totalCount}`);
+});
+
+test('问题4 - 契约校验：订单创建成功模板响应校验', async () => {
+  const validRes = await makeRequest('POST', '/_admin/validate/response/POST/orders', {
+    response: {
+      status: 201,
+      body: {
+        id: '123e4567-e89b-12d3-a456-426614174000',
+        orderNo: 'ORD20240101',
+        status: 'pending',
+        totalAmount: 99.99,
+        createdAt: '2024-01-01T00:00:00.000Z',
+      },
+    },
+    scenario: 'success',
+  });
+  if (validRes.body.valid !== true) {
+    throw new Error('Expected valid response: ' + JSON.stringify(validRes.body.errors));
+  }
+
+  const invalidRes = await makeRequest('POST', '/_admin/validate/response/POST/orders', {
+    response: {
+      status: 201,
+      body: {
+        orderNo: 'ORD20240101',
+        totalAmount: 99.99,
+      },
+    },
+    scenario: 'success',
+  });
+  if (invalidRes.body.valid !== false) throw new Error('Expected invalid response');
+  const missingId = invalidRes.body.errors.find(e => e.field === 'id');
+  if (!missingId) throw new Error('Expected missing id error');
+  const missingStatus = invalidRes.body.errors.find(e => e.field === 'status');
+  if (!missingStatus) throw new Error('Expected missing status error');
+});
+
+test('问题4 - 契约校验：库存不足固定错误响应校验', async () => {
+  const validRes = await makeRequest('POST', '/_admin/validate/response/POST/orders', {
+    response: {
+      status: 400,
+      body: {
+        error: 'Bad Request',
+        code: 40002,
+        message: '库存不足',
+        details: [{ productId: 'prod-1', message: '商品库存不足' }],
+      },
+    },
+    scenario: 'stock_insufficient',
+  });
+  if (validRes.body.valid !== true) {
+    throw new Error('Expected valid error response: ' + JSON.stringify(validRes.body.errors));
+  }
+
+  const invalidRes = await makeRequest('POST', '/_admin/validate/response/POST/orders', {
+    response: {
+      status: 400,
+      body: {
+        error: 'Bad Request',
+        message: '库存不足',
+      },
+    },
+    scenario: 'stock_insufficient',
+  });
+  if (invalidRes.body.valid !== false) throw new Error('Expected invalid error response');
+  const missingCode = invalidRes.body.errors.find(e => e.field === 'code');
+  if (!missingCode) throw new Error('Expected missing code error');
+  const missingDetails = invalidRes.body.errors.find(e => e.field === 'details');
+  if (!missingDetails) throw new Error('Expected missing details error');
+});
+
+test('问题4 - 契约校验：支付失败固定错误响应校验', async () => {
+  const validRes = await makeRequest('POST', '/_admin/validate/response/POST/orders', {
+    response: {
+      status: 402,
+      body: {
+        error: 'Payment Required',
+        code: 40201,
+        message: '支付失败，请检查支付方式',
+      },
+    },
+    scenario: 'payment_failed',
+  });
+  if (validRes.body.valid !== true) {
+    throw new Error('Expected valid payment error: ' + JSON.stringify(validRes.body.errors));
+  }
+
+  const invalidRes = await makeRequest('POST', '/_admin/validate/response/POST/orders', {
+    response: {
+      status: 402,
+      body: {
+        error: 'Payment Required',
+        code: 40201,
+      },
+    },
+    scenario: 'payment_failed',
+  });
+  if (invalidRes.body.valid !== false) throw new Error('Expected invalid payment response');
+  const missingMessage = invalidRes.body.errors.find(e => e.field === 'message');
+  if (!missingMessage) throw new Error('Expected missing message error');
+});
+
 runTests().catch(console.error);

@@ -1,0 +1,202 @@
+{
+  "name": "Product API",
+  "version": "1.0.0",
+  "description": "产品 API - 丰富 Schema 示例",
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/products",
+      "description": "获取产品列表",
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "成功获取产品列表",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "list": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "sku": { "type": "string", "pattern": "^SKU-[A-Z0-9]{6}$" },
+                        "name": { "type": "string", "minLength": 3, "maxLength": 100 },
+                        "description": { "type": "string" },
+                        "price": { "type": "number", "minimum": 0.01, "maximum": 99999.99 },
+                        "originalPrice": { "type": "number" },
+                        "stock": { "type": "integer", "minimum": 0 },
+                        "category": {
+                          "type": "string",
+                          "enum": ["electronics", "clothing", "food", "books", "home"]
+                        },
+                        "tags": {
+                          "type": "array",
+                          "items": { "type": "string" },
+                          "minItems": 1,
+                          "maxItems": 5
+                        },
+                        "images": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "url": { "type": "string", "format": "uri" },
+                              "alt": { "type": "string" },
+                              "isMain": { "type": "boolean" }
+                            }
+                          }
+                        },
+                        "rating": {
+                          "type": "object",
+                          "properties": {
+                            "average": { "type": "number", "minimum": 0, "maximum": 5 },
+                            "count": { "type": "integer", "minimum": 0 }
+                          }
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": ["active", "inactive", "sold_out", "draft"]
+                        },
+                        "createdAt": { "type": "string", "format": "date-time" }
+                      },
+                      "required": ["id", "sku", "name", "price", "category", "status"]
+                    },
+                    "minItems": 3,
+                    "maxItems": 10
+                  },
+                  "total": { "type": "integer" },
+                  "hasMore": { "type": "boolean" }
+                },
+                "required": ["list", "total"]
+              }
+            }
+          }
+        },
+        {
+          "name": "filter_by_category",
+          "description": "按分类筛选",
+          "match": {
+            "queryParams": {
+              "category": "electronics"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "$mock": {
+                "array": {
+                  "count": 5
+                },
+                "template": {
+                  "list": [],
+                  "total": 5,
+                  "hasMore": false
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/products/:id",
+      "description": "获取产品详情",
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "成功获取产品详情",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "$mock": {
+                "template": {
+                  "id": "{{params.id}}",
+                  "sku": "SKU-{{randomInt}}",
+                  "name": "示例产品",
+                  "description": "这是一个示例产品的详细描述",
+                  "price": 99.9,
+                  "originalPrice": 199.9,
+                  "stock": 100,
+                  "category": "electronics",
+                  "tags": ["新品", "热销", "限时折扣"],
+                  "images": [
+                    {
+                      "url": "https://example.com/product1.jpg",
+                      "alt": "主图",
+                      "isMain": true
+                    },
+                    {
+                      "url": "https://example.com/product2.jpg",
+                      "alt": "细节图",
+                      "isMain": false
+                    }
+                  ],
+                  "rating": {
+                    "average": 4.5,
+                    "count": 128
+                  },
+                  "specifications": {
+                    "brand": "示例品牌",
+                    "model": "X100",
+                    "weight": "500g",
+                    "dimensions": "10x20x5cm"
+                  },
+                  "status": "active",
+                  "createdAt": "2024-01-01T00:00:00.000Z",
+                  "updatedAt": "2024-01-15T00:00:00.000Z"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/products/search",
+      "description": "搜索产品",
+      "scenarios": [
+        {
+          "name": "with_results",
+          "description": "有搜索结果",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "keyword": { "type": "string" },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "name": { "type": "string" },
+                        "price": { "type": "number" },
+                        "highlight": { "type": "string" }
+                      }
+                    }
+                  },
+                  "total": { "type": "integer" },
+                  "suggestions": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

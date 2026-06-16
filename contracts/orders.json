@@ -1,0 +1,284 @@
+{
+  "name": "Order API",
+  "version": "1.0.0",
+  "description": "订单 API - 多场景 Mock 示例",
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/orders",
+      "description": "获取订单列表",
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "成功获取订单列表（带分页）",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "data": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "orderNo": { "type": "string", "pattern": "^ORD[0-9]{8}$" },
+                        "status": {
+                          "type": "string",
+                          "enum": ["pending", "paid", "shipped", "delivered", "cancelled"]
+                        },
+                        "totalAmount": { "type": "number", "minimum": 0, "maximum": 9999 },
+                        "itemsCount": { "type": "integer", "minimum": 1, "maximum": 20 },
+                        "createdAt": { "type": "string", "format": "date-time" }
+                      },
+                      "required": ["id", "orderNo", "status", "totalAmount", "createdAt"]
+                    },
+                    "minItems": 5,
+                    "maxItems": 20
+                  },
+                  "pagination": {
+                    "type": "object",
+                    "properties": {
+                      "page": { "type": "integer" },
+                      "pageSize": { "type": "integer" },
+                      "total": { "type": "integer" },
+                      "totalPages": { "type": "integer" }
+                    }
+                  }
+                },
+                "required": ["data", "pagination"]
+              }
+            }
+          }
+        },
+        {
+          "name": "empty",
+          "description": "空订单列表",
+          "match": {
+            "queryParams": {
+              "status": "none"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "data": [],
+              "pagination": {
+                "page": 1,
+                "pageSize": 20,
+                "total": 0,
+                "totalPages": 0
+              }
+            }
+          }
+        },
+        {
+          "name": "server_error",
+          "description": "服务器错误",
+          "match": {
+            "queryParams": {
+              "error": "server"
+            }
+          },
+          "response": {
+            "status": 500,
+            "body": {
+              "error": "Internal Server Error",
+              "code": 50001,
+              "message": "订单服务暂时不可用"
+            }
+          }
+        },
+        {
+          "name": "unauthorized",
+          "description": "未授权",
+          "match": {
+            "headers": {
+              "Authorization": "invalid"
+            }
+          },
+          "response": {
+            "status": 401,
+            "body": {
+              "error": "Unauthorized",
+              "message": "请先登录"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/orders/:id",
+      "description": "获取订单详情",
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "成功获取订单详情",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "orderNo": { "type": "string" },
+                  "status": { "type": "string" },
+                  "totalAmount": { "type": "number" },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "productId": { "type": "string", "format": "uuid" },
+                        "productName": { "type": "string" },
+                        "price": { "type": "number" },
+                        "quantity": { "type": "integer", "minimum": 1 }
+                      }
+                    }
+                  },
+                  "shippingAddress": {
+                    "type": "object",
+                    "properties": {
+                      "name": { "type": "string" },
+                      "phone": { "type": "string" },
+                      "address": { "type": "string" },
+                      "city": { "type": "string" }
+                    }
+                  },
+                  "createdAt": { "type": "string", "format": "date-time" },
+                  "paidAt": { "type": "string", "format": "date-time" }
+                },
+                "required": ["id", "orderNo", "status", "totalAmount", "items"]
+              }
+            }
+          }
+        },
+        {
+          "name": "not_found",
+          "description": "订单不存在",
+          "match": {
+            "pathParams": {
+              "id": "unknown"
+            }
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "error": "Not Found",
+              "code": 40401,
+              "message": "订单不存在"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/orders",
+      "description": "创建订单",
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "创建成功",
+          "isDefault": true,
+          "response": {
+            "status": 201,
+            "body": {
+              "$mock": {
+                "template": {
+                  "id": "{{uuid}}",
+                  "orderNo": "ORD{{timestamp}}",
+                  "status": "pending",
+                  "totalAmount": "{{body.totalAmount}}",
+                  "createdAt": "{{now}}"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "stock_insufficient",
+          "description": "库存不足",
+          "match": {
+            "body": {
+              "outOfStock": "true"
+            }
+          },
+          "response": {
+            "status": 400,
+            "body": {
+              "error": "Bad Request",
+              "code": 40002,
+              "message": "库存不足",
+              "details": [
+                { "productId": "prod-1", "message": "商品库存不足" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "payment_failed",
+          "description": "支付失败",
+          "match": {
+            "body": {
+              "paymentFail": "true"
+            }
+          },
+          "response": {
+            "status": 402,
+            "body": {
+              "error": "Payment Required",
+              "code": 40201,
+              "message": "支付失败，请检查支付方式"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/orders/:id/pay",
+      "description": "订单支付",
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "支付成功",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "$mock": {
+                "template": {
+                  "orderId": "{{params.id}}",
+                  "status": "paid",
+                  "paidAt": "{{now}}",
+                  "transactionId": "{{uuid}}"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "already_paid",
+          "description": "订单已支付",
+          "match": {
+            "body": {
+              "alreadyPaid": "true"
+            }
+          },
+          "response": {
+            "status": 409,
+            "body": {
+              "error": "Conflict",
+              "message": "订单已支付，请勿重复支付"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

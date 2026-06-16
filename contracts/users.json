@@ -1,0 +1,303 @@
+{
+  "name": "User API",
+  "version": "1.0.0",
+  "description": "用户管理 API - 有状态 Mock 示例",
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/users",
+      "description": "获取用户列表",
+      "stateful": {
+        "collection": "users",
+        "action": "list",
+        "filterFields": ["name", "email", "role"],
+        "sortBy": "createdAt",
+        "sortOrder": "desc"
+      },
+      "request": {
+        "queryParams": {
+          "name": { "required": false, "type": "string" },
+          "role": { "required": false, "type": "string" },
+          "page": { "required": false, "type": "integer" },
+          "limit": { "required": false, "type": "integer" }
+        }
+      },
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "成功获取用户列表",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "headers": {
+              "X-Total-Count": "{{state.users.length}}"
+            },
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string", "format": "uuid" },
+                        "name": { "type": "string", "minLength": 2, "maxLength": 50 },
+                        "email": { "type": "string", "format": "email" },
+                        "role": { "type": "string", "enum": ["admin", "user", "guest"] },
+                        "avatar": { "type": "string", "format": "uri" },
+                        "createdAt": { "type": "string", "format": "date-time" },
+                        "updatedAt": { "type": "string", "format": "date-time" }
+                      },
+                      "required": ["id", "name", "email", "role", "createdAt"]
+                    }
+                  },
+                  "total": { "type": "integer" },
+                  "page": { "type": "integer" },
+                  "pageSize": { "type": "integer" }
+                },
+                "required": ["items", "total", "page", "pageSize"]
+              }
+            }
+          }
+        },
+        {
+          "name": "empty",
+          "description": "空列表",
+          "match": {
+            "queryParams": {
+              "empty": "true"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "items": [],
+              "total": 0,
+              "page": 1,
+              "pageSize": 20
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/users",
+      "description": "创建用户",
+      "stateful": {
+        "collection": "users",
+        "action": "create",
+        "idField": "id",
+        "timestamps": true
+      },
+      "request": {
+        "body": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "minLength": 2, "maxLength": 50 },
+              "email": { "type": "string", "format": "email" },
+              "role": { "type": "string", "enum": ["admin", "user", "guest"] },
+              "avatar": { "type": "string", "format": "uri" }
+            },
+            "required": ["name", "email"]
+          }
+        }
+      },
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "用户创建成功",
+          "isDefault": true,
+          "response": {
+            "status": 201,
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string" },
+                  "email": { "type": "string" },
+                  "role": { "type": "string" },
+                  "createdAt": { "type": "string", "format": "date-time" },
+                  "updatedAt": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "validation_error",
+          "description": "参数验证失败",
+          "match": {
+            "body": {
+              "invalid": "true"
+            }
+          },
+          "response": {
+            "status": 400,
+            "body": {
+              "error": "Validation Failed",
+              "message": "请求参数不合法",
+              "details": [
+                { "field": "email", "message": "邮箱格式不正确" },
+                { "field": "name", "message": "名称不能为空" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "duplicate_email",
+          "description": "邮箱已存在",
+          "match": {
+            "body": {
+              "duplicate": "true"
+            }
+          },
+          "response": {
+            "status": 409,
+            "body": {
+              "error": "Conflict",
+              "message": "邮箱已被注册"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/users/:id",
+      "description": "获取单个用户详情",
+      "stateful": {
+        "collection": "users",
+        "action": "get",
+        "idParam": "id"
+      },
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "获取用户成功",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string", "minLength": 2 },
+                  "email": { "type": "string", "format": "email" },
+                  "role": { "type": "string", "enum": ["admin", "user", "guest"] },
+                  "avatar": { "type": "string", "format": "uri" },
+                  "bio": { "type": "string" },
+                  "createdAt": { "type": "string", "format": "date-time" },
+                  "updatedAt": { "type": "string", "format": "date-time" }
+                },
+                "required": ["id", "name", "email", "role"]
+              }
+            }
+          }
+        },
+        {
+          "name": "not_found",
+          "description": "用户不存在",
+          "match": {
+            "pathParams": {
+              "id": "not-found"
+            }
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "error": "Not Found",
+              "message": "用户不存在"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/users/:id",
+      "description": "更新用户",
+      "stateful": {
+        "collection": "users",
+        "action": "update",
+        "idParam": "id",
+        "timestamps": true
+      },
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "更新成功",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string" },
+                  "email": { "type": "string" },
+                  "role": { "type": "string" },
+                  "updatedAt": { "type": "string", "format": "date-time" }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/users/:id",
+      "description": "部分更新用户",
+      "stateful": {
+        "collection": "users",
+        "action": "partialUpdate",
+        "idParam": "id"
+      },
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "更新成功",
+          "isDefault": true,
+          "response": {
+            "status": 200,
+            "body": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": { "type": "string" },
+                  "name": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/users/:id",
+      "description": "删除用户",
+      "stateful": {
+        "collection": "users",
+        "action": "delete",
+        "idParam": "id"
+      },
+      "scenarios": [
+        {
+          "name": "success",
+          "description": "删除成功",
+          "isDefault": true,
+          "response": {
+            "status": 204
+          }
+        }
+      ]
+    }
+  ]
+}
